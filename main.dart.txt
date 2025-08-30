@@ -1,0 +1,144 @@
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'dart:async';
+import 'dart:io';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() => runApp(RubiksTrainerApp());
+
+class RubiksTrainerApp extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Rubik\'s Cube Trainer',
+      theme: ThemeData(primarySwatch: Colors.blue),
+      home: HomePage(),
+    );
+  }
+}
+
+class HomePage extends StatefulWidget {
+  @override
+  _HomePageState createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  File? _image;
+  String _difficulty = '';
+  String _solution = '';
+  Stopwatch _stopwatch = Stopwatch();
+  Timer? _timer;
+  String _elapsed = '00:00';
+  List<Map<String, String>> _history = [];
+
+  Future pickImage() async {
+    final picker = ImagePicker();
+    final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+    if (pickedFile != null) {
+      setState(() {
+        _image = File(pickedFile.path);
+        _difficulty = _analyzeDifficulty(_image!);
+      });
+    }
+  }
+
+  String _analyzeDifficulty(File image) {
+    return ['Easy','Medium','Hard'][DateTime.now().second % 3];
+  }
+
+  void _startTimer() {
+    _stopwatch.reset();
+    _stopwatch.start();
+    _timer = Timer.periodic(Duration(seconds: 1), (timer) {
+      final elapsed = _stopwatch.elapsed;
+      setState(() {
+        _elapsed = '${elapsed.inMinutes.toString().padLeft(2,'0')}:${(elapsed.inSeconds%60).toString().padLeft(2,'0')}';
+      });
+    });
+  }
+
+  void _stopTimer() {
+    _stopwatch.stop();
+    _timer?.cancel();
+    _saveHistory();
+  }
+
+  void _saveHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    _history.add({
+      'difficulty': _difficulty,
+      'elapsed': _elapsed,
+      'solution': _solution
+    });
+    List<String> histStrings = _history.map((e) => e.toString()).toList();
+    prefs.setStringList('history', histStrings);
+  }
+
+  void _generateScramble() {
+    List<String> moves = ['U','D','L','R','F','B'];
+    _solution = List.generate(20, (index) => moves[index%6]).join(' ');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+  }
+
+  void _loadHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    List<String>? histStrings = prefs.getStringList('history');
+    if (histStrings != null) {
+      _history = histStrings.map((e) => Map<String,String>.from(eval(e))).toList();
+    }
+  }
+
+  Map eval(String s){
+    s = s.replaceAll('{','').replaceAll('}','');
+    List<String> parts = s.split(',');
+    Map<String,String> m = {};
+    for(var p in parts){
+      var kv = p.split(':');
+      m[kv[0].trim()] = kv[1].trim();
+    }
+    return m;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Rubik\'s Cube Trainer')),
+      body: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Column(
+            children: [
+              _image != null ? Image.file(_image!, height: 150) : Container(height:150,color:Colors.grey[200]),
+              SizedBox(height:10),
+              ElevatedButton(onPressed: pickImage, child: Text('Upload Cube Face')),
+              SizedBox(height:10),
+              Text('Difficulty: $_difficulty'),
+              SizedBox(height:10),
+              ElevatedButton(onPressed: _generateScramble, child: Text('Generate Scramble')),
+              SizedBox(height:10),
+              Text('Solution: $_solution'),
+              SizedBox(height:10),
+              Text('Timer: $_elapsed'),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ElevatedButton(onPressed: _startTimer, child: Text('Start')),
+                  SizedBox(width:10),
+                  ElevatedButton(onPressed: _stopTimer, child: Text('Stop'))
+                ],
+              ),
+              SizedBox(height:20),
+              Text('History', style: TextStyle(fontWeight: FontWeight.bold)),
+              ..._history.map((e)=>Text('${e['difficulty']} | ${e['elapsed']} | ${e['solution']}'))
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
